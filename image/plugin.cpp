@@ -153,8 +153,7 @@ template<bool set> static Value pixel(int,Args a){
 }
 // 同じディレクトリで書き終えてから置換し、途中の失敗で旧ファイルを失わない。
 static void replaceFile(const string& path,const unsigned char* data,size_t size){
-    auto slash=path.find_last_of('/');
-    string tmp=path.substr(0,slash+1)+".hajimu-XXXXXX";
+    string tmp=(std::filesystem::u8path(path).parent_path()/".hajimu-XXXXXX").u8string();
     int fd=createTemp(tmp);
     check(fd>=0,"一時ファイルを作成できません");
     try {
