@@ -1,0 +1,17 @@
+{
+  "schema_version": 2,
+  "name": "hajimu_image",
+  "version": "0.3.0",
+  "description": "PNG/JPEGの作成・変換・拡縮",
+  "author": "HajimuProject開発チーム",
+  "language": "C++17",
+  "entry": "hajimu_image.hjp",
+  "platforms": [
+    "macos",
+    "linux",
+    "windows"
+  ],
+  "dependencies": {},
+  "build": "make",
+  "repository": "https://github.com/ReoShiozawa/hajimu_image"
+}
