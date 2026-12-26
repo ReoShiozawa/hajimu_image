@@ -1,47 +1,86 @@
-# hajimu_image 0.3.1
+# hajimu_image
 
-PNG/JPEGの作成・変換・拡縮
+Image processing for Hajimu · [v0.3.2](https://github.com/ReoShiozawa/hajimu_image/releases/tag/v0.3.2) · [API](#api) · [技術資料](docs/usage.md) · [変更履歴](CHANGELOG.md)
 
-Build: `make` (C++17). Linux: `libmagickwand-dev`. Windows: MSYS2 UCRT64 `mingw-w64-ucrt-x86_64-imagemagick`.
+静止画を読み込み、切り抜き、縮小、形式変換ができます。次の例では画像ファイルを用意せず、単色のPNGを生成します。
 
-macOS: ImageMagick 7 (pkg-config)。依存ライブラリは実行時も必要です。
+## 導入
 
-失敗時は直後に エラー/last_error() で確認。単一スレッド向け。
+[はじむ](https://github.com/ReoShiozawa/hajimu) v1.5.2 と最新の署名付き公式レジストリで確認しています。対象は macOS arm64、Ubuntu 24.04 x64、Windows x64 です。
 
-| 名前 | 基本API | 制約 |
+```sh
+# 新しいディレクトリでのみ初期化
+hajimu pkg init
+hajimu pkg add hajimu_image
+hajimu pkg audit
+```
+
+既存プロジェクトは初期化せず、更新時は `hajimu pkg update hajimu_image` を実行します。名前が見つからない場合は[公式一覧の更新と実行環境の準備](https://github.com/ReoShiozawa/hajimu/blob/main/docs/PACKAGE_MANAGEMENT_V2.md)を確認してください。
+
+| macOS | Ubuntu 24.04 | Windows・MSYS2 UCRT64 |
 |---|---|---|
-| image | 作成/create(幅,高さ,色)、読込/load(path)、拡縮/resize(id,幅,高さ)、サイズ/size(id)、保存/save(id,path)、閉じる/close | ImageMagick 7 MagickWand。png/jpg/jpeg/webp、3200万画素まで |
+| `brew install imagemagick` | `apt install libmagickwand-dev` | `pacman -S --needed mingw-w64-ucrt-x86_64-imagemagick` |
+
+ソースビルド用の開発ファイルも含みます。WindowsではUCRT64のbinをPATHに含めてください。
+
+## 最初のプログラム
+
+sample.png に320×180の画像を保存します。操作は原則として画像を直接変更します。原画も残すときは clone で複製します。
+
+[examples/quickstart.jp](examples/quickstart.jp) をプロジェクト直下で `hajimu quickstart.jp` として実行します。
+
+```jp
+取り込む "hajimu_image" として P
+変数 pic = P["作成"](320, 180, "#217a67")
+表示(P["保存"](pic, "sample.png"))
+P["閉じる"](pic)
+```
+
+出力例：
+
+```text
+真
+```
 
 ## API
 
+日本語名と英語名は同じ関数です。引数の順序も共通です。
 
-編集はハンドルの画像を直接更新。元の画像を残す場合は複製する。座標は左上が(0,0)。
-
-| API | 内容 |
+| 日本語 | 英語と引数 |
 |---|---|
-| 複製/clone(id) | 独立した画像ハンドルを返す |
-| 縮小/fit(id, 幅, 高さ) | 縦横比を保って枠内に収める。拡大しない |
-| 切抜/crop(id, x, y, 幅, 高さ) | 範囲外を拒否 |
-| 回転/rotate(id, 度) | 時計回り、-360〜360の90度単位 |
-| 左右反転/flop(id)、上下反転/flip(id)、向き補正/auto_orient(id) | EXIFによる向き補正は付加情報削除より先に行う |
-| 合成/composite(背景id, 前景id, x, y) | 前景を背景に重ねる。負の座標も可 |
-| 画素/pixel(id, x, y)、画素設定/set_pixel(id, x, y, 色) | 取得はRGBA各0〜255。設定例 "#ff8800" |
-| グレー/grayscale(id)、ぼかし/blur(id, sigma) | sigmaは0より大きく30以下 |
-| 明度調整/adjust(id, 明度, コントラスト) | 各-100〜100 |
-| 付加情報削除/strip(id) | プロファイル・コメントを削除 |
-| 品質保存/save_quality(id, パス, 品質) | JPEG/WebPの品質1〜100 |
+| `作成` | `create(width, height, color)` |
+| `読込` | `load(path)` |
+| `サイズ` | `size(image)` |
+| `拡縮` | `resize(image, width, height)` |
+| `保存` | `save(image, path)` |
+| `閉じる` | `close(image)` |
+| `品質保存` | `save_quality(image, path, quality)` |
+| `複製` | `clone(image)` |
+| `縮小` | `fit(image, maxWidth, maxHeight)` |
+| `切抜` | `crop(image, x, y, width, height)` |
+| `回転` | `rotate(image, degrees)` |
+| `合成` | `composite(image, overlay, x, y)` |
+| `左右反転` | `flop(image)` |
+| `上下反転` | `flip(image)` |
+| `向き補正` | `auto_orient(image)` |
+| `明度調整` | `adjust(image, brightness, contrast)` |
+| `付加情報削除` | `strip(image)` |
+| `グレー` | `grayscale(image)` |
+| `ぼかし` | `blur(image, sigma)` |
+| `画素` | `pixel(image, x, y)` |
+| `画素設定` | `set_pixel(image, x, y, color)` |
+| `エラー` | `last_error()` |
 
-読込は64,000,000バイト以内の静止画。保存時は形式変換用に複製するためメモリに余裕を持たせる。
-一時ファイルを同期後に同じディレクトリで置換。既存ファイルのアクセス権は継承しない。リンク先を直接更新する処理ではない。
+失敗時は次の操作の前に `P["エラー"]()` を確認してください。通常の戻り値が偽、空配列、0の場合と区別できます。制限とデータ形式は[技術資料](docs/usage.md)を参照してください。
 
-```jp
-取り込む "./hajimu_image.hjp" として 画像
-変数 写真 = 画像["読込"]("photo.jpg")
-画像["向き補正"](写真)
-画像["縮小"](写真, 640, 480)
-画像["付加情報削除"](写真)
-画像["品質保存"](写真, "thumb.webp", 85)
-画像["閉じる"](写真)
+## 開発とテスト
+
+C++17、make、Python 3を使います。リポジトリ直下で実行してください。 pkg-configも必要です。
+
+```sh
+make
+python3 stress.py image /path/to/nihongo
+python3 tests/regression.py /path/to/nihongo
 ```
 
-読込時のピクセルは sRGB にそろえます。CMYK JPEG も画素取得は RGBA 順です。色付きの画素をグレー画像に書き込む場合は RGB に戻します。印刷用 CMYK 分版や ICC 校正を維持する API ではありません。
+修正PRには、変更前に失敗して変更後に成功する最小の例を添えてください。[不具合報告](https://github.com/ReoShiozawa/hajimu_image/issues/new)にはOS、はじむとパッケージの版、期待結果、実際の出力を記載し、認証情報や個人データは除いてください。

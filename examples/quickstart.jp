@@ -1,0 +1,4 @@
+取り込む "hajimu_image" として P
+変数 pic = P["作成"](320, 180, "#217a67")
+表示(P["保存"](pic, "sample.png"))
+P["閉じる"](pic)
