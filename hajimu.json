@@ -4,6 +4,7 @@
   "version": "0.3.2",
   "description": "PNG/JPEGの作成・変換・拡縮",
   "author": "HajimuProject開発チーム",
+  "license": "MIT",
   "language": "C++17",
   "entry": "hajimu_image.hjp",
   "platforms": [
