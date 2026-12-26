@@ -40,6 +40,7 @@ else:
 var d = P["{connect}"]("{uri}")
 P["query"](d, "CREATE TEMP TABLE t (id integer primary key)", [])
 P["query"](d, "{fill}", [])
+print(P["CSV出力"](d, "SELECT id FROM t ORDER BY id", [], "rows.csv"))
 var pos = 0
 var count = 0
 while count < {rounds*100}:
@@ -58,7 +59,7 @@ P["page"](d, "SELECT id FROM t", [], 10001, 0)
 print(P["last_error"]() != "")
 print(P["close"](d))
 """
-    expected = [str(i+j) for i in range(0,100000,1000) for j in (1,1000)] * rounds + ["100000","真","真"]
+    expected = ["100000"] + [str(i+j) for i in range(0,100000,1000) for j in (1,1000)] * rounds + ["100000","真","真"]
 
 if package=="sqlite":
     code += """
@@ -68,6 +69,41 @@ print(P["close"](src))
 """
     expected += ["真","真"]
 
+# 返却値を変数に保持したまま別の呼び出しを行い、解放後も内容が壊れないかを検査する。
+if package=="image":
+    code += """
+var pic = P["create"](16, 16, "red")
+var idx = 0
+while idx < 500:
+    var channels = P["pixel"](pic, 1, 1)
+    P["pixel"](pic, 20, 0)
+    var message = P["last_error"]()
+    P["size"](pic)
+    print(message != "")
+    print(channels[0])
+    idx += 1
+end
+P["close"](pic)
+"""
+    expected += ["真","255"]*500
+else:
+    code += f"""
+var conn = P["{connect}"]("{uri}")
+var idx = 0
+while idx < 500:
+    var table_result = P["query_info"](conn, "SELECT CAST({bind} AS TEXT) AS col1, NULL AS col2", ["日本語"])
+    P["query"](conn, "SELECT * FROM hj_missing_table", [])
+    var message = P["last_error"]()
+    P["query"](conn, "SELECT 1", [])
+    print(message != "")
+    print(table_result[0][0])
+    print(table_result[1][0][0])
+    idx += 1
+end
+P["close"](conn)
+"""
+    expected += ["真","col1","日本語"]*500
+
 with tempfile.TemporaryDirectory() as tmp:
     path=pathlib.Path(tmp)/"load.jp"
     path.write_text(f'取り込む "{plugin.as_posix()}" として P\n'+code,encoding="utf-8")
@@ -75,4 +111,11 @@ with tempfile.TemporaryDirectory() as tmp:
     result=subprocess.run([exe,path],cwd=tmp,capture_output=True,encoding="utf-8",timeout=900)
     if result.returncode or result.stdout.splitlines()!=expected:
         raise RuntimeError((result.returncode,result.stdout[:300],result.stderr[:800]))
+    if package != "image":
+        import csv
+        with (pathlib.Path(tmp)/"rows.csv").open(newline="") as fh:
+            rows=csv.reader(fh)
+            assert next(rows)==["id"]
+            assert all(next(rows)==[str(i)] for i in range(1,100001))
+            assert next(rows,None) is None
     print(package,rounds,"rounds",round(time.monotonic()-start,2),"sec")
