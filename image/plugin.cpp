@@ -49,6 +49,15 @@ static Value loadImage(int,Args a){
     check(MagickReadImageBlob(im.get(),data.data(),data.size()),"デコード失敗");
     check(MagickGetNumberImages(im.get())==1,"静止画のみ対応");
     bounds(MagickGetImageWidth(im.get()),MagickGetImageHeight(im.get()));
+    // pixel() の契約は RGBA。CMYK の C/M/Y をそのまま R/G/B として
+    // 返さないよう、読み込み時に実ピクセルを sRGB に変換する。
+    if(MagickGetImageColorspace(im.get())!=sRGBColorspace){
+        check(MagickTransformImageColorspace(im.get(),sRGBColorspace),"RGB色空間への変換失敗");
+        // 元のCMYK等のICCをそのまま付けたsRGB画像として保存しない。
+        size_t length=0;
+        auto profile=MagickRemoveImageProfile(im.get(),"icc",&length);
+        if(profile) MagickRelinquishMemory(profile);
+    }
     return images.add(im);
 }
 static Value resizeImage(int,Args a){
@@ -140,6 +149,9 @@ template<bool set> static Value pixel(int,Args a){
     shared_ptr<PixelWand> p(NewPixelWand(),DestroyPixelWand);
     if(set){
         check(PixelSetColor(p.get(),str(a[3]).c_str()),"色が不正です");
+        // グレー画像は単一チャネルのため、色を書き込む前に RGB の領域に戻す。
+        if(MagickGetImageColorspace(im)!=sRGBColorspace)
+            check(MagickTransformImageColorspace(im,sRGBColorspace),"RGB色空間への変換失敗");
         if(PixelGetAlpha(p.get())<1 && !MagickGetImageAlphaChannel(im))
             check(MagickSetImageAlphaChannel(im,ActivateAlphaChannel),"透過設定失敗");
         check(MagickSetImagePixelColor(im,x,y,p.get()),"画素設定失敗");

@@ -1,4 +1,4 @@
-# hajimu_image 0.3.0
+# hajimu_image 0.3.1
 
 PNG/JPEGの作成・変換・拡縮
 
@@ -43,3 +43,5 @@ macOS: ImageMagick 7 (pkg-config)。依存ライブラリは実行時も必要�
 画像["品質保存"](写真, "thumb.webp", 85)
 画像["閉じる"](写真)
 ```
+
+読込時のピクセルは sRGB にそろえます。CMYK JPEG も画素取得は RGBA 順です。色付きの画素をグレー画像に書き込む場合は RGB に戻します。印刷用 CMYK 分版や ICC 校正を維持する API ではありません。
