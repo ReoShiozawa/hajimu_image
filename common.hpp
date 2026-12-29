@@ -70,6 +70,23 @@ static void* hostAllocate(size_t n){
 #else
 [[maybe_unused]] static void hostFree(void* p){free(p);}
 #endif
+// The SDK has no uint8 vector. Return independent, host-owned int32 samples.
+static Value byteVector(const unsigned char* bytes,size_t size){
+    check(size && size<=64000000,"バッファサイズが範囲外です");
+    Value out{};
+    out.type=VALUE_NUMERIC_ARRAY;
+    auto& v=out.numeric_array;
+    v.dtype=NUMERIC_DTYPE_I32;
+    v.length=v.capacity=int(size);
+#if defined(_WIN32) && !defined(HAJIMU_HOST_UCRT)
+    v.data=hostAllocate(size*sizeof(int32_t));
+#else
+    v.data=malloc(size*sizeof(int32_t));
+    if(!v.data) throw bad_alloc();
+#endif
+    copy_n(bytes,size,static_cast<int32_t*>(v.data));
+    return out;
+}
 [[maybe_unused]] static string str(const Value& v) {
     check(v.type == VALUE_STRING && v.string.data, "文字列が必要です");
     check(strlen(v.string.data)==size_t(v.string.byte_length),"NULは使えません");
@@ -134,6 +151,16 @@ template<class T> struct Handles {
     }
 };
 static Value lastError(int,Value*) {return textValue(errorText);}
+// 情報を読むだけで直前のエラーを消さないよう、safe を経由せず登録する。
+static Value errorInfo(int,Value*){
+    auto result=hajimu_array();
+    if(errorText.empty()) return result;
+    hajimu_array_push(&result,textValue("hajimu_image"));
+    hajimu_array_push(&result,textValue("operation"));
+    hajimu_array_push(&result,textValue(""));
+    hajimu_array_push(&result,textValue(errorText));
+    return result;
+}
 template<Value(*fn)(int,Args)> static Value safe(int n,Value* a){
     errorText.clear();
     try {return fn(n,a);}
@@ -147,7 +174,8 @@ template<Value(*fn)(int,Args)> static Value safe(int n,Value* a){
 #endif
 #define PLUGIN(name,...) \
 extern "C" HAJIMU_PLUGIN_EXPORT HajimuPluginInfo* hajimu_plugin_init(){ \
-    static HajimuPluginFunc funcs[]={__VA_ARGS__,{"エラー",lastError,0,0},{"last_error",lastError,0,0}}; \
+    static HajimuPluginFunc funcs[]={__VA_ARGS__,{"エラー情報",errorInfo,0,0},{"error_info",errorInfo,0,0}, \
+        {"エラー",lastError,0,0},{"last_error",lastError,0,0}}; \
     static HajimuPluginInfo info={name,PACKAGE_VERSION,"HajimuProject",name,funcs,int(sizeof(funcs)/sizeof(*funcs))}; \
     return &info; \
 } \

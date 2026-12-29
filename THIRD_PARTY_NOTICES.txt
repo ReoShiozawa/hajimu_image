@@ -383,3 +383,6 @@ Copyright 2011-2015 Twitter, Inc.
 Licensed under the MIT license
 
 * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * *
+
+Text rendering dynamically links to Pango (LGPL-2.1-or-later) and Cairo
+(LGPL-2.1 or MPL-1.1). These libraries and system fonts are not bundled.

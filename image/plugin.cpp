@@ -1,10 +1,11 @@
-#define PACKAGE_VERSION "0.3.2"
+#define PACKAGE_VERSION "0.4.0"
 #include <unistd.h>
 #include <cerrno>
 #include <cctype>
 #include "common.hpp"
 #include "files.hpp"
 #include <filesystem>
+#include <pango/pangocairo.h>
 #if __has_include(<MagickWand/MagickWand.h>)
 #include <MagickWand/MagickWand.h>
 #else
@@ -34,13 +35,9 @@ static Value create(int,Args a){
     check(MagickNewImage(im.get(),w,h,color.get()),"画像作成失敗");
     return images.add(im);
 }
-static Value loadImage(int,Args a){
+static Value decode(const string& data){
     auto im=makeImage();
-    ifstream file(std::filesystem::u8path(str(a[0])),ios::binary|ios::ate);
-    auto size=file.tellg();
-    check(size>=8 && size<=64000000,"ファイルを確認してください");
-    string data(size,'\0');
-    check(bool(file.seekg(0).read(data.data(),size)),"読み込み失敗");
+    auto size=data.size();
     check(data.compare(0,8,"\x89PNG\r\n\x1a\n")==0 || data.compare(0,3,"\xff\xd8\xff")==0 || (size>=12 && data.compare(0,4,"RIFF")==0 && data.compare(8,4,"WEBP")==0),"PNG/JPEG/WebPのみ対応");
     check(MagickPingImageBlob(im.get(),data.data(),data.size()),"画像形式が不正です");
     bounds(MagickGetImageWidth(im.get()),MagickGetImageHeight(im.get()));
@@ -49,16 +46,59 @@ static Value loadImage(int,Args a){
     check(MagickReadImageBlob(im.get(),data.data(),data.size()),"デコード失敗");
     check(MagickGetNumberImages(im.get())==1,"静止画のみ対応");
     bounds(MagickGetImageWidth(im.get()),MagickGetImageHeight(im.get()));
-    // pixel() の契約は RGBA。CMYK の C/M/Y をそのまま R/G/B として
-    // 返さないよう、読み込み時に実ピクセルを sRGB に変換する。
     if(MagickGetImageColorspace(im.get())!=sRGBColorspace){
         check(MagickTransformImageColorspace(im.get(),sRGBColorspace),"RGB色空間への変換失敗");
-        // 元のCMYK等のICCをそのまま付けたsRGB画像として保存しない。
         size_t length=0;
         auto profile=MagickRemoveImageProfile(im.get(),"icc",&length);
         if(profile) MagickRelinquishMemory(profile);
     }
     return images.add(im);
+}
+static Value loadImage(int,Args a){
+    ifstream file(std::filesystem::u8path(str(a[0])),ios::binary|ios::ate);
+    auto size=file.tellg();
+    check(size>=8 && size<=64000000,"ファイルを確認してください");
+    string data(size,'\0');
+    check(bool(file.seekg(0).read(data.data(),size)),"読み込み失敗");
+    return decode(data);
+}
+static string bytes(const Value& v,size_t expected=0){
+    bool numeric=v.type==VALUE_NUMERIC_ARRAY;
+    auto& array=v.numeric_array;
+    int n=numeric?array.length:len(v);
+    check(n>0 && n<=64000000 && (!expected || size_t(n)==expected),"バッファ長が不正です");
+    string out(n,'\0');
+    for(int i=0;i<n;i++){
+        double x;
+        if(!numeric) x=num(v.array.elements[i]);
+        else switch(array.dtype){
+            case NUMERIC_DTYPE_I32:x=static_cast<int32_t*>(array.data)[i];break;
+            case NUMERIC_DTYPE_I64:x=static_cast<int64_t*>(array.data)[i];break;
+            case NUMERIC_DTYPE_F32:x=static_cast<float*>(array.data)[i];break;
+            case NUMERIC_DTYPE_F64:x=static_cast<double*>(array.data)[i];break;
+            default:throw runtime_error("数値配列が必要です");
+        }
+        if(!(x>=0 && x<=255 && trunc(x)==x)) throw runtime_error("0..255の整数が必要です");
+        out[i]=char(static_cast<unsigned char>(x));
+    }
+    return out;
+}
+static Value loadBytes(int,Args a){return decode(bytes(a[0]));}
+static Value fromRGBA(int,Args a){
+    size_t w=integer(a[0],1),h=integer(a[1],1);
+    bounds(w,h);
+    auto data=bytes(a[2],w*h*4);
+    auto im=makeImage();
+    check(MagickConstituteImage(im.get(),w,h,"RGBA",CharPixel,data.data()),"RGBA変換失敗");
+    return images.add(im);
+}
+static Value toRGBA(int,Args a){
+    auto im=images.get(a[0]).get();
+    auto w=MagickGetImageWidth(im),h=MagickGetImageHeight(im);
+    check(w*h<=16000000,"RGBAバッファ上限です");
+    vector<unsigned char> data(w*h*4);
+    check(MagickExportImagePixels(im,0,0,w,h,"RGBA",CharPixel,data.data()),"RGBA取得失敗");
+    return byteVector(data.data(),data.size());
 }
 static Value resizeImage(int,Args a){
     int w=integer(a[1]),h=integer(a[2]);
@@ -101,10 +141,25 @@ static Value rotateImage(int,Args a){
     check(MagickRotateImage(im,background.get(),angle) && MagickResetImagePage(im,"0x0+0+0"),"回転失敗");
     return hajimu_bool(true);
 }
-static Value composite(int,Args a){
-    auto dest=images.get(a[0]).get(),src=images.get(a[1]).get();
-    check(src!=dest,"合成元は別の画像を指定してください");
-    int x=integer(a[2],-32000000,32000000),y=integer(a[3],-32000000,32000000);
+static Value rotateFree(int,Args a){
+    auto& target=images.get(a[0]);
+    double degrees=remainder(num(a[1]),360.0);
+    double rad=degrees*acos(-1.0)/180;
+    double w=MagickGetImageWidth(target.get()),h=MagickGetImageHeight(target.get());
+    if(fmod(degrees,90)!=0){
+        double c=abs(cos(rad)),s=abs(sin(rad));
+        bounds(size_t(ceil(w*c+h*s))+4,size_t(ceil(w*s+h*c))+4);
+    }
+    shared_ptr<PixelWand> bg(NewPixelWand(),DestroyPixelWand);
+    check(PixelSetColor(bg.get(),str(a[2]).c_str()),"背景色が不正です");
+    auto out=copyImage(a[0]);
+    check(MagickRotateImage(out.get(),bg.get(),degrees) &&
+          MagickResetImagePage(out.get(),"0x0+0+0"),"回転失敗");
+    bounds(MagickGetImageWidth(out.get()),MagickGetImageHeight(out.get()));
+    target=std::move(out);
+    return hajimu_bool(true);
+}
+static Value overlay(MagickWand* dest,MagickWand* src,int x,int y){
 #if MagickLibVersion < 0x700
     check(MagickCompositeImage(dest,src,OverCompositeOp,x,y),"合成失敗");
 #else
@@ -112,12 +167,84 @@ static Value composite(int,Args a){
 #endif
     return hajimu_bool(true);
 }
+static Value composite(int,Args a){
+    auto dest=images.get(a[0]).get(),src=images.get(a[1]).get();
+    check(src!=dest,"合成元は別の画像を指定してください");
+    return overlay(dest,src,integer(a[2],-32000000,32000000),integer(a[3],-32000000,32000000));
+}
+static Value drawText(int,Args a){
+    auto im=images.get(a[0]).get();
+    int x=integer(a[1],0,int(MagickGetImageWidth(im))-1);
+    int y=integer(a[2],0,int(MagickGetImageHeight(im))-1);
+    auto text=str(a[3]);
+    check(!text.empty() && text.size()<=4096 && g_utf8_validate(text.data(),text.size(),nullptr),"UTF-8文字列が必要です");
+    int size=integer(a[4],1,512);
+    shared_ptr<PixelWand> color(NewPixelWand(),DestroyPixelWand);
+    check(PixelSetColor(color.get(),str(a[5]).c_str()),"色が不正です");
+    // Render only an alpha mask. User text never reaches a markup or Magick parser.
+    shared_ptr<PangoContext> context(pango_font_map_create_context(pango_cairo_font_map_get_default()),g_object_unref);
+    shared_ptr<PangoLayout> layout(pango_layout_new(context.get()),g_object_unref);
+    shared_ptr<PangoFontDescription> font(pango_font_description_new(),pango_font_description_free);
+    pango_font_description_set_family(font.get(),"Sans");
+    pango_font_description_set_absolute_size(font.get(),size*PANGO_SCALE);
+    pango_layout_set_font_description(layout.get(),font.get());
+    pango_layout_set_text(layout.get(),text.data(),int(text.size()));
+    PangoRectangle ink;
+    pango_layout_get_pixel_extents(layout.get(),&ink,nullptr);
+    int w=min(int(MagickGetImageWidth(im))-x,ink.x+ink.width);
+    int h=min(int(MagickGetImageHeight(im))-y,ink.y+ink.height);
+    if(w<=0 || h<=0) return hajimu_bool(true);
+    check(w<=32767 && h<=32767 && w*h<=16000000,"文字領域が大きすぎます");
+    shared_ptr<cairo_surface_t> mask(cairo_image_surface_create(CAIRO_FORMAT_A8,w,h),cairo_surface_destroy);
+    shared_ptr<cairo_t> cr(cairo_create(mask.get()),cairo_destroy);
+    pango_cairo_show_layout(cr.get(),layout.get());
+    cairo_surface_flush(mask.get());
+    check(!cairo_status(cr.get()) && !cairo_surface_status(mask.get()),"文字描画失敗");
+    auto pixels=cairo_image_surface_get_data(mask.get());
+    int stride=cairo_image_surface_get_stride(mask.get());
+    double alpha=PixelGetAlpha(color.get());
+    vector<unsigned char> rgba(w*h*4);
+    auto channel=[](double v){return static_cast<unsigned char>(round(clamp(v,0.0,1.0)*255));};
+    auto r=channel(PixelGetRed(color.get())),g=channel(PixelGetGreen(color.get())),b=channel(PixelGetBlue(color.get()));
+    for(int i=0;i<w*h;i++){
+        rgba[4*i]=r; rgba[4*i+1]=g; rgba[4*i+2]=b;
+        rgba[4*i+3]=channel(alpha*pixels[(i/w)*stride+i%w]/255.0);
+    }
+    auto layer=makeImage();
+    check(MagickConstituteImage(layer.get(),w,h,"RGBA",CharPixel,rgba.data()),"文字合成失敗");
+    if(MagickGetImageColorspace(im)!=sRGBColorspace)
+        check(MagickTransformImageColorspace(im,sRGBColorspace),"RGB色空間への変換失敗");
+    return overlay(im,layer.get(),x,y);
+}
 static Value strip(int,Args a){
     check(MagickStripImage(images.get(a[0]).get()),"メタデータ削除失敗");
     return hajimu_bool(true);
 }
 static Value gray(int,Args a){
     check(MagickTransformImageColorspace(images.get(a[0]).get(),GRAYColorspace),"グレー変換失敗");
+    return hajimu_bool(true);
+}
+static Value convertColor(int,Args a){
+    string name=str(a[1]);
+    for(char& c:name) c=char(tolower((unsigned char)c));
+    ColorspaceType space;
+    if(name=="gray") space=GRAYColorspace;
+    else if(name=="srgb") space=sRGBColorspace;
+    else if(name=="linear-rgb") space=RGBColorspace;
+    else throw runtime_error("gray / srgb / linear-rgb を指定してください");
+    auto im=images.get(a[0]).get();
+    check(MagickTransformImageColorspace(im,space),"色空間変換失敗");
+    return hajimu_bool(true);
+}
+template<bool edge> static Value filterGray(int,Args a){
+    double level=edge?num(a[1]):integer(a[1],0,255);
+    if(edge) check(level>0 && level<=10,"輪郭半径は0より大きく10以下です");
+    auto out=copyImage(a[0]);
+    auto im=out.get();
+    check(MagickTransformImageColorspace(im,GRAYColorspace),"グレー変換失敗");
+    if(edge) check(MagickEdgeImage(im,level),"輪郭抽出失敗");
+    else check(MagickThresholdImage(im,level*QuantumRange/255.0),"二値化失敗");
+    images.get(a[0])=std::move(out);
     return hajimu_bool(true);
 }
 static Value blur(int,Args a){
@@ -186,11 +313,13 @@ static void replaceFile(const string& path,const unsigned char* data,size_t size
         throw;
     }
 }
-static Value save(int argc,Args a){
-    string path=str(a[1]);
-    auto dot=path.find_last_of('.');
-    check(dot!=string::npos,"拡張子が必要です");
-    string ext=path.substr(dot+1);
+template<bool memory> static Value save(int argc,Args a){
+    string path=str(a[1]),ext=path;
+    if(!memory){
+        auto dot=path.find_last_of('.');
+        check(dot!=string::npos,"拡張子が必要です");
+        ext=path.substr(dot+1);
+    }
     for(char& c:ext) c=char(tolower((unsigned char)c));
     check(ext=="png" || ext=="jpg" || ext=="jpeg" || ext=="webp","拡張子はpng/jpg/jpeg/webp");
     auto image=copyImage(a[0]);
@@ -203,14 +332,53 @@ static Value save(int argc,Args a){
     size_t n=0;
     unique_ptr<unsigned char,decltype(&MagickRelinquishMemory)> data(MagickGetImageBlob(im,&n),MagickRelinquishMemory);
     check(data && n,"変換失敗");
+    if(memory) return byteVector(data.get(),n);
     replaceFile(path,data.get(),n);
+    return hajimu_bool(true);
+}
+enum class Shape {Line,Rect,Circle};
+template<Shape shape,bool fill=false> static Value draw(int argc,Args a){
+    auto im=images.get(a[0]).get();
+    int w=int(MagickGetImageWidth(im)),h=int(MagickGetImageHeight(im));
+    int x=integer(a[1],0,w-1),y=integer(a[2],0,h-1);
+    int stroke=fill?0:integer(a[argc-1],1,256);
+    shared_ptr<PixelWand> color(NewPixelWand(),DestroyPixelWand);
+    shared_ptr<PixelWand> none(NewPixelWand(),DestroyPixelWand);
+    check(PixelSetColor(color.get(),str(a[argc-(fill?1:2)]).c_str()) &&
+          PixelSetColor(none.get(),"none"),"色が不正です");
+    shared_ptr<DrawingWand> pen(NewDrawingWand(),DestroyDrawingWand);
+    DrawSetFillColor(pen.get(),fill?color.get():none.get());
+    DrawSetStrokeColor(pen.get(),fill?none.get():color.get());
+    DrawSetStrokeWidth(pen.get(),stroke);
+    if(shape==Shape::Circle){
+        int r=integer(a[3],1,min({x,y,w-1-x,h-1-y}));
+        DrawCircle(pen.get(),x,y,x+r,y);
+    }else if(shape==Shape::Line){
+        DrawLine(pen.get(),x,y,integer(a[3],0,w-1),integer(a[4],0,h-1));
+    }else{
+        DrawRectangle(pen.get(),x,y,x+integer(a[3],1,w-x)-1,y+integer(a[4],1,h-y)-1);
+    }
+    if(MagickGetImageColorspace(im)!=sRGBColorspace)
+        check(MagickTransformImageColorspace(im,sRGBColorspace),"RGB色空間への変換失敗");
+    check(MagickDrawImage(im,pen.get()),"描画失敗");
     return hajimu_bool(true);
 }
 static Value closeImage(int,Args a){return images.close(a[0]);}
 PLUGIN("hajimu_image",
+    API("二値化","threshold",filterGray<false>,2),API("輪郭抽出","edge",filterGray<true>,2),
+    API("色空間変換","convert_color",convertColor,2),
+    API("文字描画","draw_text",drawText,6),API("任意回転","rotate_free",rotateFree,3),
+    API("直線","line",draw<Shape::Line>,7),
+    API("矩形","rectangle",draw<Shape::Rect>,7),
+    API("塗り矩形","fill_rectangle",(draw<Shape::Rect,true>),6),
+    API("円","circle",draw<Shape::Circle>,6),
+    API("塗り円","fill_circle",(draw<Shape::Circle,true>),5),
     API("作成","create",create,3),API("読込","load",loadImage,1),API("サイズ","size",dimensions,1),
-    API("拡縮","resize",resizeImage,3),API("保存","save",save,2),API("閉じる","close",closeImage,1),
-    API("品質保存","save_quality",save,3),API("複製","clone",duplicate,1),API("縮小","fit",fit,3),
+    API("配列読込","load_bytes",loadBytes,1),API("配列保存","encode",save<true>,2),
+    API("品質配列保存","encode_quality",save<true>,3),
+    API("画素配列","to_rgba",toRGBA,1),API("画素配列作成","from_rgba",fromRGBA,3),
+    API("拡縮","resize",resizeImage,3),API("保存","save",save<false>,2),API("閉じる","close",closeImage,1),
+    API("品質保存","save_quality",save<false>,3),API("複製","clone",duplicate,1),API("縮小","fit",fit,3),
     API("切抜","crop",crop,5),API("回転","rotate",rotateImage,2),API("合成","composite",composite,4),
     API("左右反転","flop",mirror<true>,1),API("上下反転","flip",mirror<false>,1),
     API("向き補正","auto_orient",orient,1),API("明度調整","adjust",adjust,3),

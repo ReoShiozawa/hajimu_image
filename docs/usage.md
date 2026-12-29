@@ -1,6 +1,62 @@
 # hajimu_image の仕様と使用例
 
+`エラー情報 / error_info()` はエラーがなければ `[]`、あれば
+`["hajimu_image", 種別, コード, 説明]` を返します。種別は "operation"、個別コードのない場合は空文字列です。
+通常のAPIを次に呼び出す前に取得してください。`last_error()` と同様、照会だけではエラーは消えません。
+
 [READMEに戻る](../README.md)
+
+## 文字・回転・フィルタ / Text, rotation and filters (v0.4.0)
+
+以下は画像を直接変更し、成功時に真を返します。 / All edit in place and return true on success.
+
+| API | 仕様 / Contract |
+|---|---|
+| 文字描画 / draw_text(id,x,y,text,sizePx,color) | 左上基準。UTF-8 1～4096 バイト、1～512 px。Pango/Cairo の Sans とシステムの代替フォントを使用。文字領域は最大1600万画素、各辺32767以下。Plain text only: no path lookup, markup, percent expansion or formatting. Coordinates refer to the top left; glyph coverage depends on installed fonts. |
+| 任意回転 / rotate_free(id,degrees,background) | 時計回り、小数・負数可。背景色 none で透過。Clockwise fractional degrees, expanded canvas; use "none" for transparency. Conservative 32 MP size check including rotation margins. Existing rotate remains restricted to quarter turns. |
+| 二値化 / threshold(id,level) | グレー変換後、整数しきい値 0～255 を超える画素が白。Grayscale, then white above the level, black otherwise. |
+| 輪郭抽出 / edge(id,radius) | グレー変換後に輪郭を強調。Grayscale edge filter, 0 < radius ≤ 10 pixels. |
+| 色空間変換 / convert_color(id,space) | gray（グレー）、srgb、linear-rgb（線形RGB）。画素取得は現在の空間の値。Pixel values use the current space; convert back to srgb before exchanging standard RGBA. Grayscale conversion loses color. |
+
+```jp
+取り込む "hajimu_image" として I
+var pic=I["create"](320,100,"white")
+I["文字描画"](pic,8,8,"@photo.txt 100% 日本語",24,"black")
+I["rotate_free"](pic,12.5,"white")
+I["二値化"](pic,128)
+I["edge"](pic,1)
+I["色空間変換"](pic,"srgb")
+I["close"](pic)
+```
+
+## 配列と描画 / Buffers and drawing (v0.4.0)
+
+引数一覧は [API](../README.md#api) を参照。返す配列は独立した int32 数値配列で、元画像を閉じても使用可能。
+入力は通常配列または数値配列で、各要素は整数 0～255。上限は 64,000,000 要素（出力だけで最大 256 MB）。
+画素配列は左上から行順の RGBA、余白なし、アルファ乗算なし。幅×高さ×4 要素が必要。
+配列読込・配列保存は圧縮形式の PNG/JPEG/WebP。品質配列保存は JPEG/WebP のみ、1～100。
+描画は元画像を更新し成功時は真。矩形は左上と幅・高さ、円は中心と半径で指定。
+線幅は整数 1～256。図形本体は画像内に収める（線のはみ出しはクリップ）。
+
+See the [API table](../README.md#api) for both names. Pass arrays or numeric vectors of integers
+0..255. Results are independent int32 vectors, up to 64 million samples (256 MB before other copies).
+Raw RGBA is tightly packed, top row first, straight alpha, exactly width × height × 4 samples.
+Use load_bytes and encode for encoded PNG, JPEG or WebP, not raw pixels. Quality 1..100 applies
+only to JPEG/WebP. Drawing updates the image and returns true. Coordinates are zero-based;
+keep endpoints, rectangles and circles inside the image. Strokes (1..256 px) clip at edges.
+On failure read last_error() before another operation. Close each image handle once.
+
+```jp
+取り込む "hajimu_image" として I
+var pic = I["作成"](64,48,"white")
+I["line"](pic,0,0,63,47,"blue",2)
+I["塗り円"](pic,32,24,8,"#ff8800")
+var png = I["encode"](pic,"png")
+I["閉じる"](pic)
+var other = I["配列読込"](png)
+print(I["pixel"](other,32,24))
+I["close"](other)
+```
 
 編集はハンドルの画像を直接更新。元の画像を残す場合は複製する。座標は左上が(0,0)。
 

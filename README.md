@@ -1,6 +1,6 @@
 # hajimu_image
 
-Image processing for Hajimu · [v0.3.2](https://github.com/ReoShiozawa/hajimu_image/releases/tag/v0.3.2) · [API](#api) · [技術資料](docs/usage.md) · [変更履歴](CHANGELOG.md)
+Image processing for Hajimu · [v0.4.0](https://github.com/ReoShiozawa/hajimu_image/releases/tag/v0.4.0) · [API](#api) · [技術資料](docs/usage.md) · [変更履歴](CHANGELOG.md)
 
 静止画を読み込み、切り抜き、縮小、形式変換ができます。次の例では画像ファイルを用意せず、単色のPNGを生成します。
 
@@ -19,7 +19,7 @@ hajimu pkg audit
 
 | macOS | Ubuntu 24.04 | Windows・MSYS2 UCRT64 |
 |---|---|---|
-| `brew install imagemagick` | `apt install libmagickwand-dev` | `pacman -S --needed mingw-w64-ucrt-x86_64-imagemagick` |
+| `brew install imagemagick pango` | `apt install libmagickwand-dev libpango1.0-dev fonts-dejavu-core` | `pacman -S --needed mingw-w64-ucrt-x86_64-imagemagick mingw-w64-ucrt-x86_64-pango` |
 
 ソースビルド用の開発ファイルも含みます。WindowsではUCRT64のbinをPATHに含めてください。
 
@@ -59,6 +59,11 @@ P["閉じる"](pic)
 | `縮小` | `fit(image, maxWidth, maxHeight)` |
 | `切抜` | `crop(image, x, y, width, height)` |
 | `回転` | `rotate(image, degrees)` |
+| `任意回転` | `rotate_free(image, degrees, background)` |
+| `文字描画` | `draw_text(image, x, y, text, sizePx, color)` |
+| `二値化` | `threshold(image, level)` |
+| `輪郭抽出` | `edge(image, radius)` |
+| `色空間変換` | `convert_color(image, space)` |
 | `合成` | `composite(image, overlay, x, y)` |
 | `左右反転` | `flop(image)` |
 | `上下反転` | `flip(image)` |
@@ -69,6 +74,16 @@ P["閉じる"](pic)
 | `ぼかし` | `blur(image, sigma)` |
 | `画素` | `pixel(image, x, y)` |
 | `画素設定` | `set_pixel(image, x, y, color)` |
+| `画素配列作成` | `from_rgba(width, height, bytes)` |
+| `画素配列` | `to_rgba(image)` |
+| `配列読込` | `load_bytes(bytes)` |
+| `配列保存` | `encode(image, format)` |
+| `品質配列保存` | `encode_quality(image, format, quality)` |
+| `直線` | `line(image, x1, y1, x2, y2, color, thickness)` |
+| `矩形` | `rectangle(image, x, y, width, height, color, thickness)` |
+| `塗り矩形` | `fill_rectangle(image, x, y, width, height, color)` |
+| `円` | `circle(image, x, y, radius, color, thickness)` |
+| `塗り円` | `fill_circle(image, x, y, radius, color)` |
 | `エラー` | `last_error()` |
 
 失敗時は次の操作の前に `P["エラー"]()` を確認してください。通常の戻り値が偽、空配列、0の場合と区別できます。制限とデータ形式は[技術資料](docs/usage.md)を参照してください。
@@ -79,9 +94,12 @@ C++17、make、Python 3を使います。リポジトリ直下で実行してく
 
 ```sh
 make
-python3 stress.py image /path/to/nihongo
-python3 tests/regression.py /path/to/nihongo
+make test HAJIMU=/path/to/nihongo
 ```
+
+`make` の既定は all（ビルドのみ）。`make test` はビルド後、stress.py と tests/regression.py を順に実行します。
+The default target only builds. Run `make test` for stress and regression checks.
+Override `HAJIMU` and `PYTHON` as needed. The runtime is searched in ../../jp, ../../../jp and the current directory.
 
 修正PRには、変更前に失敗して変更後に成功する最小の例を添えてください。[不具合報告](https://github.com/ReoShiozawa/hajimu_image/issues/new)にはOS、はじむとパッケージの版、期待結果、実際の出力を記載し、認証情報や個人データは除いてください。
 
