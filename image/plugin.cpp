@@ -364,7 +364,9 @@ template<Shape shape,bool fill=false> static Value draw(int argc,Args a){
     return hajimu_bool(true);
 }
 static Value closeImage(int,Args a){return images.close(a[0]);}
-PLUGIN("hajimu_image",
+#include "rgba_region.hpp"
+PLUGIN("hajimu_image",API("RGBA領域読込","read_rgba_region",rgba_region::read,7),
+    API("RGBA領域更新","write_rgba_region",rgba_region::write,8),
     API("二値化","threshold",filterGray<false>,2),API("輪郭抽出","edge",filterGray<true>,2),
     API("色空間変換","convert_color",convertColor,2),
     API("文字描画","draw_text",drawText,6),API("任意回転","rotate_free",rotateFree,3),
