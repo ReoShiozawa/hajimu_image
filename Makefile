@@ -24,6 +24,7 @@ test: all
 	$(PYTHON) stress.py image "$(HAJIMU)"
 	$(PYTHON) tests/regression.py "$(HAJIMU)"
 	$(PYTHON) tests/rgba_region.py "$(HAJIMU)"
-hajimu_image.hjp: image/rgba_region.hpp
+	$(PYTHON) tests/dpi.py "$(HAJIMU)"
+hajimu_image.hjp: image/rgba_region.hpp image/dpi.hpp
 hajimu_%.hjp: %/plugin.cpp common.hpp $(wildcard db.hpp files.hpp) $(SDK)/hajimu_plugin.h $(SDK)/hajimu_abi.h
 	$(CXX) $(CXXFLAGS) -I$(SDK) -I. -fPIC -shared $< $($*_FLAGS) -o $@
