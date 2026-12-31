@@ -1,6 +1,6 @@
 # hajimu_image
 
-Image processing for Hajimu · [v0.4.0](https://github.com/ReoShiozawa/hajimu_image/releases/tag/v0.4.0) · [API](#api) · [技術資料](docs/usage.md) · [変更履歴](CHANGELOG.md)
+Image processing for Hajimu · [v0.5.0](https://github.com/ReoShiozawa/hajimu_image/releases/tag/v0.5.0) · [API](#api) · [技術資料](docs/usage.md) · [変更履歴](CHANGELOG.md)
 
 静止画を読み込み、切り抜き、縮小、形式変換ができます。次の例では画像ファイルを用意せず、単色のPNGを生成します。
 

@@ -1,4 +1,4 @@
-#define PACKAGE_VERSION "0.4.0"
+#define PACKAGE_VERSION "0.5.0"
 #include <unistd.h>
 #include <cerrno>
 #include <cctype>
