@@ -116,3 +116,39 @@ I["close"](atlas)
 検証しています。PNGはピクセル/mの整数に丸められ、JPEGメタデータの精度にも制約があります。
 WebP等の形式や再加工時の任意アプリがDPIを保存する保証はありません。画面の解像度・GPUの
 読込寸法・実際の印刷機の精度とは別物です。
+
+## 表示サムネイルの再利用とGPU読戻し
+
+元画像の寸法・画素を変えず、Lanczos縮小（既存の `fit` と同じ、拡大なし）による sRGB straight RGBA8 を得ます。キャッシュに同じ画像と最大幅/最大高さがあれば縮小処理を繰り返しません。
+
+| 操作 | 引数・戻り値 |
+|---|---|
+| サムネイルRGBA / thumbnail_rgba | (画像ID,最大幅,最大高さ) → 既存のi32 RGBA配列 |
+| サムネイル共有バッファ / thumbnail_buffer | (import済みsystemのパス,画像ID,最大幅,最大高さ) → 新しい所有バッファID |
+| RGBA共有画像作成 / from_rgba_buffer | (import済みsystemのパス,共有バッファID) → 独立の画像ID |
+| サムネイル統計 / thumbnail_stats | () → [登録件数, RGBA保持バイト数, ヒット数, ミス数] |
+| サムネイル解放 / thumbnail_clear | () → キャッシュと統計を初期化、原画や取得済み共有バッファは変更しない |
+
+幅高さの指定はそれぞれ1〜1024。原画像が小さい場合にはそのサイズを維持する。キャッシュは同時64件・16MiBのRGBA実データ上限で、古い利用順から破棄する。未圧縮のサムネイル画素だけをキャッシュし、PNG/JPEGの圧縮済み画像や大容量原画はキャッシュしない。元画像を変換、編集、リサイズ、反転、メタデータ変更、閉じる操作を行う時は、元画像のキャッシュを先に無効化する（失敗後も保守的に無効化）。一時的な原画複製や画像ライブラリの内部メモリ、返却した共有バッファの容量は16MiBのキャッシュ上限に含まれない。既存の単一ランタイムスレッドの利用契約に従う。
+
+共有IDを返す2つのパッケージ間APIは、`hajimu_system_buffer_api_v2` (systemのv2候補) が提供される場合だけ利用可能。通常のimportを前もって行い、そのパスを渡す。読み取りは借用中の密なU8[h,w,4]のみ許可し、左上原点/straight RGBA/sRGBという意味は呼出側と取込元が一致させる。1辺4096、16MiB上限。取込時に画像ライブラリがコピーするため、借用を解放した後も画像本体は独立する。共有出力ではsystem側が1回コピーして管理する。ゼロコピーではなく、中間のi32配列生成と再変換を避ける方法です。返されたsystemのバッファは所有者が一度だけ `buffer_close` してください。
+
+~~~hajimu
+取り込む "./hajimu_system.hjp" として S
+取り込む "./engine_render.hjp" として E
+取り込む "./hajimu_image.hjp" として I
+// Eはreadback共有RGBA候補を利用する。描画済みのrender targetを取得した後:
+変数 rgba = E["描画先共有RGBA"]("./hajimu_system.hjp",描画先,0,0,幅,高さ)
+変数 pic = I["RGBA共有画像作成"]("./hajimu_system.hjp",rgba)
+S["buffer_close"](rgba)
+変数 icon = I["サムネイル共有バッファ"]("./hajimu_system.hjp",pic,128,128)
+// iconから描画用textureを作成後、その所有者がiconを閉じる。
+S["buffer_close"](icon)
+I["close"](pic)
+~~~
+
+従来のRGBA配列・タイル・PNG APIはそのまま使用できます。共有ABIの追加によりバイナリ再ビルドが必要です。実GPU/PNGを照合する任意の統合試験：
+
+`python3 tests/thumbnail_readback.py /path/to/nihongo /path/to/hajimu_system.hjp /path/to/engine_render.hjp`
+
+統合試験には Pillow と非表示GPUコンテキストが必要です。
