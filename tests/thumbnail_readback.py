@@ -91,7 +91,7 @@ with tempfile.TemporaryDirectory() as td:
         assert result.returncode==0 and "thumbnail: PASS" in result.stdout,(result.returncode,result.stdout,result.stderr)
         return result.stdout, result.stderr
     start=f'import {quote(plugin)} as I\n'+check
-    if system: start+=f'verify(I["from_rgba_buffer"]({quote(system)},1)==null,"not imported")\nimport {quote(system)} as S\n' 
+    if system: start+=f'verify(I["from_rgba_buffer"]({quote(system)},1)==null,"not imported")\nimport {quote(system)} as S\n'
     script=start+gpu+addon+'''
 verify(I["close"](pic),"close original")
 verify(I["thumbnail_stats"]()[0]==0,"close evicts")
