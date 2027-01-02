@@ -108,3 +108,5 @@ Override `HAJIMU` and `PYTHON` as needed. The runtime is searched in ../../jp, .
 [第三者の権利表示と再配布条件](THIRD_PARTY_NOTICES.txt)も参照してください。
 
 [RGBA領域の転送](docs/usage.md#アトラスの1タイルだけを転送する)は、行順や行間隔の異なるテクスチャ・バッファと一部分だけを交換できます。
+
+表示用画像の生成を高速化する[サムネイルキャッシュと共有RGBA](docs/usage.md#表示サムネイルの再利用とgpu読戻し)を利用できます。旧RGBA配列APIを維持し、システム共有ABI v2の候補が有効な時だけ、GPU画素の所有バッファとの接続を利用できます。

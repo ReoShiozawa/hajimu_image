@@ -25,6 +25,7 @@ test: all
 	$(PYTHON) tests/regression.py "$(HAJIMU)"
 	$(PYTHON) tests/rgba_region.py "$(HAJIMU)"
 	$(PYTHON) tests/dpi.py "$(HAJIMU)"
-hajimu_image.hjp: image/rgba_region.hpp image/dpi.hpp
+	$(PYTHON) tests/thumbnail_readback.py "$(HAJIMU)"
+hajimu_image.hjp: image/rgba_region.hpp image/dpi.hpp image/system_v2.hpp image/thumbnail.hpp image/hajimu_system_buffer.h image/hajimu_system_buffer_v2.h
 hajimu_%.hjp: %/plugin.cpp common.hpp $(wildcard db.hpp files.hpp) $(SDK)/hajimu_plugin.h $(SDK)/hajimu_abi.h
 	$(CXX) $(CXXFLAGS) -I$(SDK) -I. -fPIC -shared $< $($*_FLAGS) -o $@
